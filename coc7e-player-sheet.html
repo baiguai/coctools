@@ -118,6 +118,15 @@
   .rowflex{display:flex; gap:8px; align-items:center}
   .divider{height:1px;background:var(--line);margin:10px 0}
   .note{font-size:11px; color:var(--muted); font-style:italic}
+  .san-status{margin-top:10px; display:flex; flex-direction:column; gap:8px}
+  .san-msg{border-left:3px solid var(--line2); background:#111c15; border-radius:0 8px 8px 0; padding:8px 11px; font-size:12px; line-height:1.5; color:var(--ink)}
+  .san-msg .h{display:block; margin-bottom:2px; font-family:var(--serif); font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--accent)}
+  .san-msg b{color:var(--gold)}
+  .san-msg.info{border-left-color:var(--accent2)}
+  .san-msg.warn{border-left-color:var(--warn); color:#f6e3ae}
+  .san-msg.warn .h{color:var(--warn)}
+  .san-msg.danger{border-left-color:var(--danger); color:#ffd7d8}
+  .san-msg.danger .h{color:var(--danger)}
   .tabs{display:flex; gap:6px; margin-bottom:10px}
   .tab{padding:5px 10px; border:1px solid var(--line); border-radius:6px; cursor:pointer; font-size:12px; color:var(--muted)}
   .tab.on{color:var(--accent); border-color:var(--accent2); background:#111c15}
@@ -218,6 +227,21 @@
       </div>
     </section>
   </div>
+
+  <section class="panel" style="margin-top:16px">
+    <h2>Sanity <span class="tag">CoC 7e thresholds</span></h2>
+    <div class="grid" style="grid-template-columns:repeat(3,1fr); gap:10px">
+      <div class="field"><label>Base SAN (start)</label><input id="san-base" type="number" min="0" max="99"></div>
+      <div class="field"><label>Current SAN</label><input id="san-current" type="number" min="0" max="99"></div>
+      <div class="field"><label>Lost today</label><input id="san-loss" type="number" min="0"></div>
+    </div>
+    <div class="rowflex" style="margin-top:10px">
+      <span class="note" id="san-max"></span>
+      <span class="spacer"></span>
+      <button id="btn-san-newday" class="ghost">New day (reset loss)</button>
+    </div>
+    <div id="san-status" class="san-status" aria-live="polite"></div>
+  </section>
 
   <section class="panel" style="margin-top:16px">
     <h2>Skill Points</h2>
@@ -369,11 +393,12 @@
         <section class="cheat-card" id="cheat-sanity">
           <h3>Sanity</h3>
           <ul>
+            <li>The Sanity panel tracks <b>base</b> (starting SAN), <b>current</b> and <b>today's loss</b>, and flags the thresholds below automatically.</li>
             <li>Facing the Mythos or a horror: roll <code>1D100</code> against current SAN.</li>
             <li>Loss is written <code>X/Y</code>: <b>X</b> if the roll succeeds, <b>Y</b> if it fails.</li>
             <li>Any SAN loss causes a brief involuntary reaction chosen by the Keeper (scream, freeze, flinch).</li>
             <li><b>5+ SAN</b> lost from one roll: make an INT roll. Success means temporary insanity for 1D10 hours and a bout of madness (1D10).</li>
-            <li><b>20%+ of current SAN</b> lost in one day: indefinite insanity. Recovery takes treatment and time.</li>
+            <li><b>20%+ of starting SAN (base)</b> lost in one day: indefinite insanity. Recovery takes treatment and time.</li>
             <li><b>Maximum SAN</b> = 99 − Cthulhu Mythos.</li>
           </ul>
         </section>
@@ -466,6 +491,7 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     identity: {},
     chars: {STR:50, CON:50, SIZ:50, DEX:50, APP:50, INT:50, POW:50, EDU:50},
     derived: {HP:null, MP:null, SAN:null, LUCK:null},
+    sanity: {base:null, current:null, loss:0, date:""},
     occupation: "Custom",
     occSkills: {},        // id -> true (marked occupation skill)
     alloc: {},            // id -> {o, i}
@@ -539,8 +565,8 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     const items = [
       ["HP", "cur", state.derived.HP, "max " + hpMax],
       ["MP", "cur", state.derived.MP, "max " + mpMax],
-      ["SAN", "cur", state.derived.SAN, "max " + c.POW],
       ["LUCK", "cur", state.derived.LUCK, "3D6 × 5"],
+      ["SAN base", "calc", state.sanity.base != null ? state.sanity.base : c.POW, "starting SAN"],
       ["MOV", "calc", movValue(), "per age"],
       ["Build", "calc", b.build, "STR+SIZ"],
       ["DB", "calc", b.db, "damage bonus"],
@@ -572,7 +598,95 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     el("cb-db").value = buildRow(c.STR + c.SIZ).db;
     el("cb-hp").value = state.derived.HP != null ? state.derived.HP : Math.floor((c.CON + c.SIZ) / 10);
     el("cb-mp").value = state.derived.MP != null ? state.derived.MP : Math.floor(c.POW / 5);
-    el("cb-san").value = state.derived.SAN != null ? state.derived.SAN : c.POW;
+    el("cb-san").value = state.sanity.current != null ? state.sanity.current : c.POW;
+  }
+
+  function todayKey() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function ensureSanity() {
+    if (!state.sanity || typeof state.sanity !== "object") state.sanity = {};
+    const s = state.sanity;
+    if (s.current == null || s.current === "") {
+      s.current = state.derived && state.derived.SAN != null ? state.derived.SAN : state.chars.POW;
+    }
+    if (s.base == null || s.base === "") s.base = state.chars.POW;
+    if (s.loss == null) s.loss = 0;
+    s.base = clampNum(s.base);
+    s.current = clampNum(s.current);
+    s.loss = clampNum(s.loss);
+    const today = todayKey();
+    if (s.date && s.date !== today) s.loss = 0;
+    s.date = today;
+    // Keep the legacy derived field in sync for older exports and imports.
+    state.derived.SAN = s.current;
+  }
+
+  function sanityModel() {
+    const s = state.sanity;
+    const base = Number(s.base) || 0;
+    const current = Number(s.current) || 0;
+    const loss = Number(s.loss) || 0;
+    const dayThreshold = base > 0 ? Math.ceil(base / 5) : 0;
+    return {base, current, loss, dayThreshold};
+  }
+
+  function updateSanityStatus() {
+    const m = sanityModel();
+    el("san-max").textContent =
+      "Starting SAN " + m.base + " · 20% daily threshold " + m.dayThreshold;
+    const msgs = [];
+    if (m.current <= 0) {
+      msgs.push({
+        cls: "danger",
+        title: "Permanently Insane",
+        text: "Sanity has reached 0. The investigator is permanently insane and is retired from play."
+      });
+    } else if (m.base > 0 && m.loss > 0 && m.loss * 5 >= m.base) {
+      msgs.push({
+        cls: "danger",
+        title: "Indefinite Insanity",
+        text: "Today's loss is at least 20% of the investigator's starting Sanity (" + m.base + "). " +
+          "The investigator suffers indefinite insanity — a lasting madness that requires treatment and time. " +
+          "Roll for a bout of madness and consult the Keeper."
+      });
+    }
+    if (m.loss >= 5 && m.current > 0) {
+      msgs.push({
+        cls: "warn",
+        title: "Temporary Insanity Risk",
+        text: "5 or more SAN have been lost today. If a single roll caused 5+, make an INT roll: " +
+          "on a success the investigator is temporarily insane for 1D10 hours and suffers a bout of madness (1D10)."
+      });
+    }
+    if (m.loss > 0) {
+      msgs.push({
+        cls: "info",
+        title: "Involuntary Reaction",
+        text: "Any SAN loss triggers a brief involuntary reaction — a scream, freeze, flinch or recoil. " +
+          "The Keeper may ask the player to describe it."
+      });
+    }
+    if (!msgs.length) {
+      msgs.push({
+        cls: "info",
+        title: "Stable",
+        text: "No Sanity has been lost today."
+      });
+    }
+    el("san-status").innerHTML = msgs.map((msg) =>
+      '<div class="san-msg ' + msg.cls + '"><span class="h">' + msg.title + "</span>" + msg.text + "</div>"
+    ).join("");
+  }
+
+  function renderSanity() {
+    const s = state.sanity;
+    el("san-base").value = s.base == null ? "" : s.base;
+    el("san-current").value = s.current == null ? "" : s.current;
+    el("san-loss").value = s.loss ? s.loss : "";
+    updateSanityStatus();
   }
 
   function occBy(name) { return OCCS.find((o) => o.name === name); }
@@ -732,6 +846,7 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     renderIdentity();
     renderChars();
     renderDerived();
+    renderSanity();
     renderOcc();
     renderSkills();
     renderWeapons();
@@ -780,6 +895,18 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
         const w = state.weapons[Number(t.dataset.w)];
         w[t.dataset.f] = t.dataset.f === "pct" ? clampNum(t.value) : t.value;
         if (t.dataset.f === "dmg") renderWeapons();
+      } else if (t.id === "san-base") {
+        state.sanity.base = clampNum(t.value);
+        renderDerived();
+        updateSanityStatus();
+      } else if (t.id === "san-current") {
+        state.sanity.current = clampNum(t.value);
+        state.derived.SAN = state.sanity.current;
+        renderCombat();
+        updateSanityStatus();
+      } else if (t.id === "san-loss") {
+        state.sanity.loss = clampNum(t.value);
+        updateSanityStatus();
       } else if (t.id && t.id.indexOf("f-") === 0) {
         const key = t.id.slice(2);
         if (["name","sex","residence","birthplace","player","age"].includes(key)) state.identity[key] = t.value;
@@ -810,6 +937,11 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
       state.weapons.push({name:"", pct:"", dmg:""});
       save(); renderWeapons();
     });
+    el("btn-san-newday").addEventListener("click", () => {
+      state.sanity.loss = 0;
+      state.sanity.date = todayKey();
+      save(); renderSanity();
+    });
     el("btn-reset").addEventListener("click", () => {
       if (!confirm("Reset the sheet? This clears all entered data.")) return;
       localStorage.removeItem(STORE_KEY);
@@ -821,7 +953,7 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
       const f = e.target.files[0];
       if (!f) return;
       const r = new FileReader();
-      r.onload = () => { try { Object.assign(state, JSON.parse(r.result)); renderAll(); save(); } catch (err) { alert("Invalid file"); } };
+      r.onload = () => { try { Object.assign(state, JSON.parse(r.result)); ensureSanity(); renderAll(); save(); } catch (err) { alert("Invalid file"); } };
       r.readAsText(f);
     });
     el("btn-save-svg").addEventListener("click", saveSVG);
@@ -940,7 +1072,7 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     const derived = [
       ["HP", state.derived.HP != null ? state.derived.HP : hpMax],
       ["MP", state.derived.MP != null ? state.derived.MP : mpMax],
-      ["SAN", state.derived.SAN != null ? state.derived.SAN : state.chars.POW],
+      ["SAN base", state.sanity.base != null ? state.sanity.base : state.chars.POW],
       ["LUCK", state.derived.LUCK != null ? state.derived.LUCK : ""],
       ["MOV", movValue()], ["Build", b.build], ["DB", b.db], ["Age", state.identity.age || ""],
     ];
@@ -971,6 +1103,24 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     T(ogx, y + 122, "Occupation pts " + el("pool-occ-spent").textContent + " / " + occPoints() +
       "   ·   Interest pts " + el("pool-int-spent").textContent + " / " + state.chars.INT * 2,
       {size:12, fill:"#c9a24a", family:"Inter, sans-serif"});
+
+    // sanity summary
+    const sm = sanityModel();
+    const snw = (W - 2 * M) * 0.56 - 20;
+    const snx = M + (W - 2 * M) * 0.44 + 20;
+    R(snx, y, snw, 150);
+    T(snx + 14, y + 24, "SANITY", {size:13, fill:"#6ee7a0", weight:"bold", family:"Inter, sans-serif"});
+    T(snx + 14, y + 50, "Base " + sm.base +
+      "   ·   Current " + sm.current + "   ·   Lost today " + sm.loss,
+      {size:12, fill:"#d7e6db", family:"Inter, sans-serif"});
+    T(snx + 14, y + 72, "20% of starting SAN (" + sm.base + ") = " + sm.dayThreshold,
+      {size:12, fill:"#9fb8a8", family:"Inter, sans-serif"});
+    T(snx + 14, y + 94, "5+ in one roll: INT roll or temporary insanity",
+      {size:12, fill:"#9fb8a8", family:"Inter, sans-serif"});
+    const sanState = sm.current <= 0 ? "Permanently insane"
+      : (sm.base > 0 && sm.loss > 0 && sm.loss * 5 >= sm.base ? "Indefinite insanity"
+      : (sm.loss >= 5 ? "Temporary insanity risk (5+)" : (sm.loss > 0 ? "Involuntary reaction" : "Stable")));
+    T(snx + 14, y + 122, sanState, {size:12, fill:"#c9a24a", family:"Inter, sans-serif"});
 
     // skills in two columns
     const sx = [M, M + (W - 2 * M) / 2 + 10];
@@ -1035,6 +1185,13 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     return out.join("");
   }
 
+  function saveFileName() {
+    const p = (window.location.pathname || "").split("/").pop() || "";
+    if (p && /\.html?$/i.test(p)) return decodeURIComponent(p);
+    const base = state.identity.name ? state.identity.name.replace(/\s+/g, "_") : "investigator";
+    return base + ".html";
+  }
+
   function saveHTML() {
     // Make sure the combat mirrors reflect the latest values, then bake the
     // current .value into the serialized "value" attribute (outerHTML does not
@@ -1058,8 +1215,7 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     const i = html.indexOf(marker);
     html = i >= 0 ? html.slice(0, i) + boot + html.slice(i)
                   : html.replace("</head>", boot + "</head>");
-    const base = state.identity.name ? state.identity.name.replace(/\s+/g, "_") : "investigator";
-    download(base + "_coc7e.html", html, "text/html");
+    download(saveFileName(), html, "text/html");
   }
 
   function bakeControlValues() {
@@ -1113,8 +1269,8 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     if (state.identity.age == null) state.identity.age = 30;
     if (state.derived.HP == null) state.derived.HP = Math.floor((c.CON + c.SIZ) / 10);
     if (state.derived.MP == null) state.derived.MP = Math.floor(c.POW / 5);
-    if (state.derived.SAN == null) state.derived.SAN = c.POW;
     if (state.derived.LUCK == null) state.derived.LUCK = "";
+    ensureSanity();
   }
 
   load();
