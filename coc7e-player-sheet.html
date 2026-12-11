@@ -1185,6 +1185,13 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     return out.join("");
   }
 
+  function saveFileName() {
+    const p = (window.location.pathname || "").split("/").pop() || "";
+    if (p && /\.html?$/i.test(p)) return decodeURIComponent(p);
+    const base = state.identity.name ? state.identity.name.replace(/\s+/g, "_") : "investigator";
+    return base + ".html";
+  }
+
   function saveHTML() {
     // Make sure the combat mirrors reflect the latest values, then bake the
     // current .value into the serialized "value" attribute (outerHTML does not
@@ -1208,8 +1215,7 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     const i = html.indexOf(marker);
     html = i >= 0 ? html.slice(0, i) + boot + html.slice(i)
                   : html.replace("</head>", boot + "</head>");
-    const base = state.identity.name ? state.identity.name.replace(/\s+/g, "_") : "investigator";
-    download(base + "_coc7e.html", html, "text/html");
+    download(saveFileName(), html, "text/html");
   }
 
   function bakeControlValues() {
