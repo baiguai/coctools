@@ -260,6 +260,7 @@
     <div class="rowflex" style="margin-bottom:10px">
       <select id="add-skill" style="max-width:280px"><option value="">Add skill…</option></select>
       <button id="btn-add-skill" class="ghost">Add</button>
+      <input id="skill-filter" type="text" placeholder="Filter skills… ( / )" autocomplete="off" aria-label="Filter skills" style="max-width:240px">
       <span class="spacer"></span>
       <button id="btn-clear-skills" class="ghost danger">Clear allocated points</button>
     </div>
@@ -279,6 +280,7 @@
       </thead>
       <tbody id="skill-body"></tbody>
     </table>
+    <p class="note" id="skill-filter-empty" style="display:none; margin:8px 0 0">No matching skills.</p>
   </section>
 
   <section class="panel" style="margin-top:16px">
@@ -763,6 +765,8 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     el("pool-over").className = "v " + (over ? "danger" : "");
   }
 
+  let skillFilter = "";
+
   function renderSkills() {
     const body = el("skill-body");
     body.innerHTML = "";
@@ -773,6 +777,7 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
       const base = baseOf(s.id);
       const value = valueOf(s.id);
       const tr = document.createElement("tr");
+      tr.dataset.search = (s.label + " " + s.id).toLowerCase();
       const isOcc = state.occSkills[s.id];
       let crFlag = "";
       if (s.id === "credit" && creditRange) {
@@ -802,8 +807,26 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
         '<td class="num">' + (s.base === null ? "" : "") + "</td>";
       body.appendChild(tr);
     });
-    el("skill-count").textContent = catalog().length + " skills";
+    applySkillFilter();
     pools();
+  }
+
+  function applySkillFilter() {
+    const body = el("skill-body");
+    const q = skillFilter.trim().toLowerCase();
+    let shown = 0;
+    const total = body ? body.children.length : 0;
+    if (body) {
+      Array.prototype.forEach.call(body.children, (tr) => {
+        const match = !q || (tr.dataset.search || "").indexOf(q) >= 0;
+        tr.hidden = !match;
+        if (match) shown++;
+      });
+    }
+    const count = el("skill-count");
+    if (count) count.textContent = q ? (shown + " of " + total + " skills") : (total + " skills");
+    const empty = el("skill-filter-empty");
+    if (empty) empty.style.display = (q && shown === 0) ? "" : "none";
   }
 
   function renderWeapons() {
@@ -933,6 +956,31 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     el("btn-clear-skills").addEventListener("click", () => {
       state.alloc = {};
       save(); renderSkills();
+    });
+    const skillFilterInput = el("skill-filter");
+    skillFilterInput.value = "";
+    skillFilterInput.addEventListener("input", () => {
+      skillFilter = skillFilterInput.value;
+      applySkillFilter();
+    });
+    skillFilterInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        skillFilterInput.value = "";
+        skillFilter = "";
+        applySkillFilter();
+        skillFilterInput.blur();
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector(".modal.open")) return;
+      const t = e.target;
+      const tag = (t.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || t.isContentEditable) return;
+      e.preventDefault();
+      skillFilterInput.focus();
+      skillFilterInput.select();
     });
     el("btn-add-weapon").addEventListener("click", () => {
       state.weapons.push({name:"", pct:"", dmg:""});
