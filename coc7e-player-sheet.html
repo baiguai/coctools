@@ -162,7 +162,58 @@
   .cheat-table td:first-child{color:var(--muted); width:45%}
   .cheat-table tr:last-child td{border-bottom:none}
   .cheat-tip{margin-top:8px; padding:7px 9px; border-left:2px solid var(--accent2); background:#111c15; font-size:11px; color:var(--muted); font-style:italic}
-  @media print{ body{background:#fff;color:#000} .cheat-launch,.modal{display:none!important} }
+  @media print{
+    @page{margin:10mm}
+    html,body{background:#fff!important}
+    body,body *{color:#000!important; text-shadow:none!important}
+    body,.wrap,.panel,.charbox,.pool,.san-msg,.chip,.cheat-card{background:#fff!important; box-shadow:none!important}
+    .note,label,th,.muted,.pool .l,.charbox .cname,.charbox .half,.skillname .base,footer.credits{color:#333!important}
+    .wrap{max-width:none; padding:0}
+    header.top{margin-bottom:8px; break-after:avoid}
+    header.top h1{font-size:20px}
+    header.top .sub{font-size:10px}
+    .toolbar,.skill-tools,#btn-add-weapon,#btn-san-newday,#skill-count,.cheat-launch,.modal,.skill-info,#skill-filter-empty,footer.credits{display:none!important}
+    .panel{padding:6px 9px 8px!important; margin-top:0!important; margin-bottom:7px!important; border-radius:6px; break-inside:avoid; page-break-inside:avoid}
+    .panel > h2{font-size:12px; margin-bottom:6px; padding-bottom:4px}
+    .panel h2 .tag{font-size:8px}
+    .cols-2{grid-template-columns:1fr 1fr!important; break-inside:avoid; page-break-inside:avoid}
+    .grid-2{grid-template-columns:1fr 1fr!important; break-inside:avoid; page-break-inside:avoid}
+    .grid[style]{margin-top:0!important}
+    .field{gap:1px}
+    label{font-size:8px}
+    input,select,textarea{background:#fff!important; color:#000!important; border:0!important; padding:0!important; box-shadow:none!important; -webkit-appearance:none; appearance:none; font-size:10px!important; line-height:1.15!important}
+    textarea{min-height:0!important; overflow:visible!important; resize:none!important; field-sizing:content}
+    .charbox{padding:3px!important; border-radius:4px}
+    .charbox .cname{font-size:9px}
+    .charbox input{font-size:14px!important; padding:0!important; margin:0!important}
+    .charbox .half{font-size:8px; margin-top:0}
+    .derived input{font-size:13px!important}
+    th,td{padding:1px 4px!important; font-size:10px!important; line-height:1.15; border-bottom-color:#ccc!important}
+    th{font-size:8px!important}
+    .skilllist th,.skilllist td{padding:0 4px!important; font-size:9.5px!important}
+    .skilllist .skillname .base{font-size:8px; margin-left:3px}
+    .skilllist .tag-occ{font-size:7px; padding:0 2px}
+    .skilllist input{font-size:9px!important}
+    .pool{padding:3px 8px!important}
+    .pool .v{font-size:15px!important}
+    .pool .l{font-size:8px}
+    .pointsrow{gap:6px!important}
+    .chips{gap:3px!important; margin-top:4px!important}
+    .chip{font-size:9px!important; padding:2px 6px!important; border-color:#999!important}
+    .chip.on,.chip.pick{background:#fff!important}
+    .san-status{gap:3px!important; margin-top:4px!important}
+    .san-msg{padding:3px 6px!important; font-size:9px!important; line-height:1.3!important; border-left-color:#666!important; border-left-width:2px}
+    .san-msg .h{font-size:8px; margin-bottom:0}
+    .san-msg,.san-msg .h{color:#000!important}
+    .tag-occ{background:#fff!important}
+    .divider{margin:4px 0!important; background:#999!important}
+    .rowflex{gap:4px!important}
+    .print-skills{break-before:page!important; page-break-before:always!important}
+    #skill-body tr,#skill-body tr[hidden]{display:table-row!important}
+    thead{display:table-header-group}
+    tr{break-inside:avoid; page-break-inside:avoid}
+    a{color:#000!important; text-decoration:none}
+  }
 </style>
 </head>
 <body>
@@ -174,6 +225,7 @@
     <div class="toolbar">
       <button id="btn-save-html" class="primary">Save HTML</button>
       <button id="btn-save-svg">Save SVG</button>
+      <button id="btn-print">Print</button>
       <button id="btn-save-json">Save .json</button>
       <button id="btn-load-json">Load .json</button>
       <button id="btn-reset" class="danger ghost">Reset</button>
@@ -255,9 +307,9 @@
     <p class="note" style="margin-top:8px">Occupation pool = EDU × 4 (or the listed formula). Interest pool = INT × 2. Click a skill's <span class="tag-occ">O</span> / <span class="tag-occ">I</span> to route points from that pool. No pool points may go to Cthulhu Mythos.</p>
   </section>
 
-  <section class="panel" style="margin-top:16px">
+  <section class="panel print-skills" style="margin-top:16px">
     <h2>Skills <span class="tag" id="skill-count"></span></h2>
-    <div class="rowflex" style="margin-bottom:10px">
+    <div class="rowflex skill-tools" style="margin-bottom:10px">
       <select id="add-skill" style="max-width:280px"><option value="">Add skill…</option></select>
       <button id="btn-add-skill" class="ghost">Add</button>
       <input id="skill-filter" type="text" placeholder="Filter skills… ( / )" autocomplete="off" aria-label="Filter skills" style="max-width:240px">
@@ -898,6 +950,30 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
   }
 
   // ---------- events ----------
+  let printTextareasReady = false;
+  function preparePrintTextareas() {
+    if (printTextareasReady) return;
+    printTextareasReady = true;
+    document.querySelectorAll("textarea").forEach((ta) => {
+      ta.dataset.printRows = ta.getAttribute("rows") || "";
+      ta.dataset.printHeight = ta.style.height || "";
+      ta.setAttribute("rows", "1");
+      ta.style.height = "auto";
+      ta.style.height = ta.scrollHeight + "px";
+    });
+  }
+  function restorePrintTextareas() {
+    if (!printTextareasReady) return;
+    printTextareasReady = false;
+    document.querySelectorAll("textarea").forEach((ta) => {
+      if (ta.dataset.printRows === undefined) return;
+      ta.setAttribute("rows", ta.dataset.printRows);
+      ta.style.height = ta.dataset.printHeight;
+      delete ta.dataset.printRows;
+      delete ta.dataset.printHeight;
+    });
+  }
+
   function bind() {
     document.addEventListener("input", (e) => {
       const t = e.target;
@@ -1007,6 +1083,13 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     });
     el("btn-save-svg").addEventListener("click", saveSVG);
     el("btn-save-html").addEventListener("click", saveHTML);
+    el("btn-print").addEventListener("click", () => {
+      preparePrintTextareas();
+      window.print();
+      setTimeout(restorePrintTextareas, 0);
+    });
+    window.addEventListener("beforeprint", preparePrintTextareas);
+    window.addEventListener("afterprint", restorePrintTextareas);
     el("btn-copy-prompt").addEventListener("click", copyAsPrompt);
 
     const cheat = el("cheatsheet");
