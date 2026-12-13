@@ -321,8 +321,9 @@
     </div>
   </section>
 
-  <div class="cheat-launch">
+  <div class="cheat-launch" style="gap:10px">
     <button id="btn-cheatsheet" class="primary">Cheatsheet — Quick Reference</button>
+    <button id="btn-copy-prompt">Copy as Prompt</button>
   </div>
 
   <footer class="credits">Unofficial fan tool. Call of Cthulhu is a trademark of Chaosium Inc. Autosaves to this browser.</footer>
@@ -958,6 +959,7 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     });
     el("btn-save-svg").addEventListener("click", saveSVG);
     el("btn-save-html").addEventListener("click", saveHTML);
+    el("btn-copy-prompt").addEventListener("click", copyAsPrompt);
 
     const cheat = el("cheatsheet");
     const openCheat = () => {
@@ -1183,6 +1185,140 @@ window.COC_DATA = {"skills":[{"id":"accounting","label":"Accounting","base":5},{
     });
     push("</svg>");
     return out.join("");
+  }
+
+  // ---------- copy as AI prompt ----------
+  function buildPromptText() {
+    const c = state.chars;
+    const id = state.identity || {};
+    const b = buildRow(c.STR + c.SIZ);
+    const sm = sanityModel();
+    const hpMax = Math.floor((c.CON + c.SIZ) / 10);
+    const mpMax = Math.floor(c.POW / 5);
+    const lines = [];
+    const push = (s) => lines.push(s == null ? "" : s);
+
+    push("You are playing the investigator described below in a Call of Cthulhu 7th Edition game. " +
+      "This sheet is the authoritative record of your character: use these characteristics, skills, " +
+      "derived values, weapons, and background when deciding what your character knows, can do, and is carrying. " +
+      "Act in character, respect these values, and do not invent abilities, equipment, or knowledge that are not " +
+      "recorded here. If something is not listed, ask the Keeper.");
+    push("");
+    push("## Identity");
+    push("- Name: " + (id.name || "—"));
+    push("- Occupation: " + (state.occupation || "—"));
+    push("- Age: " + (id.age || "—"));
+    push("- Sex: " + (id.sex || "—"));
+    push("- Residence: " + (id.residence || "—"));
+    push("- Birthplace: " + (id.birthplace || "—"));
+    push("- Player: " + (id.player || "—"));
+    push("");
+    push("## Characteristics");
+    CHARS.forEach(([k, name]) => {
+      push("- " + name + " (" + k + "): " + c[k] + " (half " + half(c[k]) + ", fifth " + fifth(c[k]) + ")");
+    });
+    push("");
+    push("## Condition & Derived");
+    push("- Hit Points (HP): " + (state.derived.HP != null ? state.derived.HP : hpMax) + " / " + hpMax);
+    push("- Magic Points (MP): " + (state.derived.MP != null ? state.derived.MP : mpMax) + " / " + mpMax);
+    const sanStatus = sm.current <= 0 ? "permanently insane"
+      : (sm.base > 0 && sm.loss > 0 && sm.loss * 5 >= sm.base ? "indefinite insanity risk"
+      : (sm.loss >= 5 ? "temporary insanity risk" : (sm.loss > 0 ? "involuntary reaction" : "stable")));
+    push("- Sanity (SAN): " + sm.current + " / " + sm.base + " (starting " + sm.base +
+      "; " + sm.loss + " lost today; " + sanStatus + ")");
+    push("- Luck: " + (state.derived.LUCK != null && state.derived.LUCK !== "" ? state.derived.LUCK : "—"));
+    push("- Move (MOV): " + movValue());
+    push("- Build: " + b.build);
+    push("- Damage Bonus (DB): " + b.db);
+    push("");
+    push("## Occupation");
+    const occ = occBy(state.occupation);
+    push("- Occupation: " + (state.occupation || "Custom"));
+    if (occ && state.occupation !== "Custom") {
+      const f = occ.formula;
+      const parts = ["EDU × " + f.edu];
+      f.add.forEach((s) => parts.push(s + " × 2"));
+      let formula = parts.join(" + ");
+      if (f.choose.length) formula += " + (" + f.choose.map((s) => s + " × 2").join(" or ") + ")";
+      push("- Points formula: " + formula);
+      push("- Credit Rating range: " + (occ.credit ? occ.credit[0] + "–" + occ.credit[1] + "%" : "—"));
+    }
+    let spentO = 0, spentI = 0;
+    Object.values(state.alloc).forEach((a) => {
+      spentO += Number(a.o) || 0;
+      spentI += Number(a.i) || 0;
+    });
+    push("- Skill points: occupation " + spentO + " / " + occPoints() +
+      ", interest " + spentI + " / " + (c.INT * 2));
+    push("");
+    push("## Skills");
+    catalog().forEach((s) => {
+      const value = valueOf(s.id);
+      push("- " + s.label + ": " + value + "%" + (state.occSkills[s.id] ? " [occupation]" : "") +
+        " (half " + half(value) + ", fifth " + fifth(value) + ")");
+    });
+    push("");
+    push("## Weapons");
+    if (!state.weapons.length) push("- None recorded");
+    state.weapons.forEach((w) => {
+      let pct = w.brawl && !w.pct ? weaponBrawl() : w.pct;
+      let dmg = w.dmg;
+      if (typeof dmg === "string" && dmg.indexOf("+DB") >= 0) {
+        dmg = dmg.replace("+DB", b.db === "0" ? "" : " + " + b.db);
+      }
+      push("- " + (w.name || "Unnamed weapon") + ": " +
+        (pct === "" || pct == null ? "—" : pct + "%") + " to hit, damage " + (dmg || "—") +
+        (w.brawl ? " (brawl)" : ""));
+    });
+    push("");
+    push("## Backstory & Notes");
+    const story = [
+      ["Description", state.backstory.desc],
+      ["Ideology / beliefs", state.backstory.ideology],
+      ["Significant people", state.backstory.people],
+      ["Meaningful locations", state.backstory.places],
+      ["Treasured possessions", state.backstory.treasure],
+      ["Traits", state.backstory.traits],
+      ["Notes", state.backstory.notes],
+    ];
+    let storyAny = false;
+    story.forEach(([label, val]) => {
+      if (val != null && String(val).trim() !== "") {
+        push("- " + label + ": " + String(val).replace(/\s+/g, " ").trim());
+        storyAny = true;
+      }
+    });
+    if (!storyAny) push("- None recorded");
+    return lines.join("\n") + "\n";
+  }
+
+  function copyAsPrompt() {
+    const text = buildPromptText();
+    const btn = el("btn-copy-prompt");
+    const flash = () => {
+      if (!btn) return;
+      const old = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(() => { btn.textContent = old; }, 1500);
+    };
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-1000px";
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      if (ok) flash(); else alert("Copy failed — your browser blocked clipboard access.");
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(flash).catch(fallback);
+    } else {
+      fallback();
+    }
   }
 
   function saveFileName() {
